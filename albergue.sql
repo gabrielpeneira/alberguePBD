@@ -80,7 +80,6 @@ CREATE TABLE pagamento (
     FOREIGN KEY (id_reserva) REFERENCES reserva(id_reserva)
 );
 
-
 INSERT INTO cliente (nome, email, telefone, documento) VALUES
 ('Ana Souza', 'ana@email.com', '21999990001', '11111111111'),
 ('Bruno Lima', 'bruno@email.com', '21999990002', '22222222222'),
@@ -101,7 +100,21 @@ INSERT INTO vaga (id_vaga, id_quarto, numero_vaga, tipo_cama, posicao_cama, valo
 (7, 2, 3, 'Beliche', 'Embaixo', 45.00),
 (8, 3, 1, 'Beliche', 'Embaixo', 50.00),
 (9, 3, 2, 'Beliche', 'Em cima', 45.00),
-(10, 3, 3, 'Beliche', 'Embaixo', 50.00);
+(10, 3, 3, 'Beliche', 'Embaixo', 50.00),
+(11, 2, 4, 'Beliche', 'Em cima', 40.00),
+(12, 2, 5, 'Beliche', 'Embaixo', 45.00),
+(13, 2, 6, 'Beliche', 'Em cima', 40.00),
+(14, 2, 7, 'Beliche', 'Embaixo', 45.00),
+(15, 2, 8, 'Beliche', 'Em cima', 40.00),
+(16, 3, 4, 'Beliche', 'Em cima', 45.00),
+(17, 3, 5, 'Beliche', 'Embaixo', 50.00),
+(18, 3, 6, 'Beliche', 'Em cima', 45.00),
+(19, 3, 7, 'Beliche', 'Embaixo', 50.00),
+(20, 3, 8, 'Beliche', 'Em cima', 45.00),
+(21, 3, 9, 'Beliche', 'Embaixo', 50.00),
+(22, 3, 10, 'Beliche', 'Em cima', 45.00),
+(23, 3, 11, 'Beliche', 'Embaixo', 50.00),
+(24, 3, 12, 'Beliche', 'Em cima', 45.00);
 
 INSERT INTO caracteristica (id_caracteristica, descricao) VALUES
 (1, 'Perto da porta'),
@@ -131,7 +144,6 @@ INSERT INTO reserva_vaga (id_reserva, id_vaga, valor_diaria) VALUES
 INSERT INTO pagamento (id_reserva, valor, bandeira_cartao, codigo_transacao, status, data_hora_pagamento) VALUES
 (1, 345.00, 'VISA', 'TX0001', 'APROVADO', '2026-12-01 10:05:00');
 
-
 INSERT INTO cliente (nome, email, telefone, documento) VALUES
 ('Diego Rocha', 'diego@email.com', '21999990004', '44444444444');
 
@@ -143,7 +155,6 @@ INSERT INTO reserva_vaga (id_reserva, id_vaga, valor_diaria) VALUES
 
 INSERT INTO pagamento (id_reserva, valor, bandeira_cartao, codigo_transacao, status, data_hora_pagamento) VALUES
 (2, 45.00, 'MASTERCARD', 'TX0002', 'APROVADO', '2026-12-02 15:03:00');
-
 
 SELECT * FROM cliente;
 
@@ -158,49 +169,244 @@ JOIN vaga_caracteristica vc ON vc.id_vaga = v.id_vaga
 JOIN caracteristica c ON c.id_caracteristica = vc.id_caracteristica
 ORDER BY v.id_vaga;
 
-SELECT q.numero AS quarto, q.possui_banheiro, v.id_vaga, v.numero_vaga, v.tipo_cama, v.posicao_cama, v.valor_diaria
+-- CONSULTA DE DISPONIBILIDADE POR QUARTO
+-- A disponibilidade considera as vagas ocupadas em reservas ATIVAS
+-- que coincidam com o periodo pesquisado.
+SET @data_consulta_inicio = '2027-01-10 12:00:00';
+SET @data_consulta_fim = '2027-01-13 12:00:00';
+SET @qtd_vagas_desejadas = 1;
+
+SELECT
+    q.id_quarto,
+    q.numero AS quarto,
+    q.capacidade,
+    COUNT(v.id_vaga) AS total_vagas_cadastradas,
+    SUM(CASE WHEN EXISTS (
+        SELECT 1
+        FROM reserva_vaga rv
+        JOIN reserva r ON r.id_reserva = rv.id_reserva
+        WHERE rv.id_vaga = v.id_vaga
+          AND r.status = 'ATIVA'
+          AND r.data_hora_inicio < @data_consulta_fim
+          AND r.data_hora_fim > @data_consulta_inicio
+    ) THEN 1 ELSE 0 END) AS vagas_ocupadas,
+    SUM(CASE WHEN NOT EXISTS (
+        SELECT 1
+        FROM reserva_vaga rv
+        JOIN reserva r ON r.id_reserva = rv.id_reserva
+        WHERE rv.id_vaga = v.id_vaga
+          AND r.status = 'ATIVA'
+          AND r.data_hora_inicio < @data_consulta_fim
+          AND r.data_hora_fim > @data_consulta_inicio
+    ) THEN 1 ELSE 0 END) AS vagas_disponiveis
+FROM quarto q
+JOIN vaga v ON v.id_quarto = q.id_quarto AND v.ativa = TRUE
+GROUP BY q.id_quarto, q.numero, q.capacidade
+HAVING vagas_ocupadas < q.capacidade
+   AND vagas_disponiveis >= @qtd_vagas_desejadas
+ORDER BY q.numero;
+
+-- DETALHAMENTO DAS VAGAS LIVRES NO PERIODO PESQUISADO
+SELECT
+    q.numero AS quarto,
+    q.possui_banheiro,
+    v.id_vaga,
+    v.numero_vaga,
+    v.tipo_cama,
+    v.posicao_cama,
+    v.valor_diaria
 FROM vaga v
 JOIN quarto q ON q.id_quarto = v.id_quarto
 WHERE v.ativa = TRUE
-AND v.id_vaga NOT IN (
-    SELECT rv.id_vaga
-    FROM reserva_vaga rv
-    JOIN reserva r ON r.id_reserva = rv.id_reserva
-    WHERE r.status = 'ATIVA'
-    AND r.data_hora_inicio < '2027-01-13 12:00:00'
-    AND r.data_hora_fim > '2027-01-10 12:00:00'
-);
+  AND NOT EXISTS (
+      SELECT 1
+      FROM reserva_vaga rv
+      JOIN reserva r ON r.id_reserva = rv.id_reserva
+      WHERE rv.id_vaga = v.id_vaga
+        AND r.status = 'ATIVA'
+        AND r.data_hora_inicio < @data_consulta_fim
+        AND r.data_hora_fim > @data_consulta_inicio
+  )
+ORDER BY q.numero, v.numero_vaga;
 
-SELECT q.numero AS quarto, v.id_vaga, v.numero_vaga, v.tipo_cama, v.posicao_cama, v.valor_diaria
+-- VAGAS LIVRES SOMENTE EM QUARTOS COM BANHEIRO
+SELECT
+    q.numero AS quarto,
+    v.id_vaga,
+    v.numero_vaga,
+    v.tipo_cama,
+    v.posicao_cama,
+    v.valor_diaria
 FROM vaga v
 JOIN quarto q ON q.id_quarto = v.id_quarto
 WHERE v.ativa = TRUE
-AND q.possui_banheiro = TRUE
-AND v.id_vaga NOT IN (
-    SELECT rv.id_vaga
-    FROM reserva_vaga rv
-    JOIN reserva r ON r.id_reserva = rv.id_reserva
-    WHERE r.status = 'ATIVA'
-    AND r.data_hora_inicio < '2027-01-13 12:00:00'
-    AND r.data_hora_fim > '2027-01-10 12:00:00'
-);
+  AND q.possui_banheiro = TRUE
+  AND NOT EXISTS (
+      SELECT 1
+      FROM reserva_vaga rv
+      JOIN reserva r ON r.id_reserva = rv.id_reserva
+      WHERE rv.id_vaga = v.id_vaga
+        AND r.status = 'ATIVA'
+        AND r.data_hora_inicio < @data_consulta_fim
+        AND r.data_hora_fim > @data_consulta_inicio
+  )
+ORDER BY q.numero, v.numero_vaga;
 
-SELECT q.numero AS quarto, v.id_vaga, v.numero_vaga, v.tipo_cama, v.posicao_cama, v.valor_diaria
+-- VAGAS LIVRES COM A CARACTERISTICA 'PERTO DA JANELA'
+SELECT
+    q.numero AS quarto,
+    v.id_vaga,
+    v.numero_vaga,
+    v.tipo_cama,
+    v.posicao_cama,
+    v.valor_diaria
 FROM vaga v
 JOIN quarto q ON q.id_quarto = v.id_quarto
 JOIN vaga_caracteristica vc ON vc.id_vaga = v.id_vaga
 JOIN caracteristica c ON c.id_caracteristica = vc.id_caracteristica
 WHERE v.ativa = TRUE
-AND c.descricao = 'Perto da janela'
-AND v.id_vaga NOT IN (
-    SELECT rv.id_vaga
-    FROM reserva_vaga rv
-    JOIN reserva r ON r.id_reserva = rv.id_reserva
-    WHERE r.status = 'ATIVA'
-    AND r.data_hora_inicio < '2027-01-13 12:00:00'
-    AND r.data_hora_fim > '2027-01-10 12:00:00'
+  AND c.descricao = 'Perto da janela'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM reserva_vaga rv
+      JOIN reserva r ON r.id_reserva = rv.id_reserva
+      WHERE rv.id_vaga = v.id_vaga
+        AND r.status = 'ATIVA'
+        AND r.data_hora_inicio < @data_consulta_fim
+        AND r.data_hora_fim > @data_consulta_inicio
+  )
+ORDER BY q.numero, v.numero_vaga;
+
+-- RESERVA E PAGAMENTO
+-- Informe abaixo o cliente, quarto, periodo, quantidade de vagas e pagamento.
+SET @id_cliente_reserva = 3;
+SET @id_quarto_reserva = 1;
+SET @data_inicio_reserva = '2027-02-10 12:00:00';
+SET @data_fim_reserva = '2027-02-13 12:00:00';
+SET @qtd_vagas_reserva = 1;
+SET @bandeira_cartao = 'VISA';
+SET @codigo_transacao = 'TX0003';
+
+-- Guarda as vagas livres escolhidas para que a reserva e o pagamento
+-- utilizem exatamente as mesmas vagas.
+DROP TEMPORARY TABLE IF EXISTS tmp_vagas_reserva;
+CREATE TEMPORARY TABLE tmp_vagas_reserva (
+    id_vaga INT PRIMARY KEY,
+    valor_diaria DECIMAL(10,2) NOT NULL
 );
 
+START TRANSACTION;
+
+-- Bloqueia o registro do quarto durante a validacao da reserva.
+SET @capacidade_quarto = NULL;
+SELECT capacidade
+INTO @capacidade_quarto
+FROM quarto
+WHERE id_quarto = @id_quarto_reserva
+FOR UPDATE;
+
+-- Conta as vagas ocupadas no periodo solicitado.
+SELECT COUNT(*)
+INTO @vagas_ocupadas_reserva
+FROM vaga v
+WHERE v.id_quarto = @id_quarto_reserva
+  AND v.ativa = TRUE
+  AND EXISTS (
+      SELECT 1
+      FROM reserva_vaga rv
+      JOIN reserva r ON r.id_reserva = rv.id_reserva
+      WHERE rv.id_vaga = v.id_vaga
+        AND r.status = 'ATIVA'
+        AND r.data_hora_inicio < @data_fim_reserva
+        AND r.data_hora_fim > @data_inicio_reserva
+  );
+
+-- Seleciona a quantidade solicitada de vagas ainda livres.
+INSERT INTO tmp_vagas_reserva (id_vaga, valor_diaria)
+SELECT id_vaga, valor_diaria
+FROM (
+    SELECT
+        v.id_vaga,
+        v.valor_diaria,
+        ROW_NUMBER() OVER (ORDER BY v.id_vaga) AS ordem
+    FROM vaga v
+    WHERE v.id_quarto = @id_quarto_reserva
+      AND v.ativa = TRUE
+      AND NOT EXISTS (
+          SELECT 1
+          FROM reserva_vaga rv
+          JOIN reserva r ON r.id_reserva = rv.id_reserva
+          WHERE rv.id_vaga = v.id_vaga
+            AND r.status = 'ATIVA'
+            AND r.data_hora_inicio < @data_fim_reserva
+            AND r.data_hora_fim > @data_inicio_reserva
+      )
+) AS vagas_livres
+WHERE ordem <= @qtd_vagas_reserva;
+
+SET @vagas_encontradas = (SELECT COUNT(*) FROM tmp_vagas_reserva);
+SET @soma_diarias = (SELECT COALESCE(SUM(valor_diaria), 0) FROM tmp_vagas_reserva);
+SET @qtd_diarias_reserva = DATEDIFF(@data_fim_reserva, @data_inicio_reserva);
+SET @valor_total_reserva = @soma_diarias * @qtd_diarias_reserva;
+
+-- A reserva so e inserida se a capacidade e a quantidade de vagas
+-- fisicamente cadastradas forem suficientes.
+INSERT INTO reserva (
+    id_cliente, data_hora_reserva, data_hora_inicio, data_hora_fim,
+    qtd_diarias, valor_total, status
+)
+SELECT
+    @id_cliente_reserva,
+    NOW(),
+    @data_inicio_reserva,
+    @data_fim_reserva,
+    @qtd_diarias_reserva,
+    @valor_total_reserva,
+    'ATIVA'
+WHERE @capacidade_quarto IS NOT NULL
+  AND @qtd_vagas_reserva > 0
+  AND @qtd_diarias_reserva > 0
+  AND @vagas_ocupadas_reserva + @qtd_vagas_reserva <= @capacidade_quarto
+  AND @vagas_encontradas = @qtd_vagas_reserva;
+
+-- Guarda se a reserva foi realmente criada.
+SET @reserva_criada = ROW_COUNT();
+SET @id_reserva_criada = IF(@reserva_criada = 1, LAST_INSERT_ID(), NULL);
+
+-- Vincula as vagas somente se a reserva tiver sido criada.
+INSERT INTO reserva_vaga (id_reserva, id_vaga, valor_diaria)
+SELECT @id_reserva_criada, id_vaga, valor_diaria
+FROM tmp_vagas_reserva
+WHERE @reserva_criada = 1;
+
+-- Registra o pagamento somente se a reserva tiver sido criada.
+INSERT INTO pagamento (
+    id_reserva, valor, bandeira_cartao, codigo_transacao,
+    status, data_hora_pagamento
+)
+SELECT
+    @id_reserva_criada,
+    @valor_total_reserva,
+    @bandeira_cartao,
+    @codigo_transacao,
+    'APROVADO',
+    NOW()
+WHERE @reserva_criada = 1;
+
+COMMIT;
+
+-- Informa se a reserva e o pagamento foram realizados.
+SELECT
+    CASE
+        WHEN @reserva_criada = 1 THEN 'Reserva e pagamento realizados.'
+        ELSE 'Reserva nao realizada: vagas insuficientes ou dados invalidos.'
+    END AS resultado,
+    @id_reserva_criada AS id_reserva,
+    @vagas_ocupadas_reserva AS vagas_que_ja_estavam_ocupadas,
+    @vagas_encontradas AS vagas_selecionadas,
+    @valor_total_reserva AS valor_total;
+
+DROP TEMPORARY TABLE IF EXISTS tmp_vagas_reserva;
 
 UPDATE cliente
 SET telefone = '21988880001'
@@ -221,7 +427,6 @@ SET status = 'ESTORNADO'
 WHERE id_reserva = 2
 AND id_reserva IN (SELECT id_reserva FROM reserva WHERE status = 'CANCELADA');
 
-
 DELETE FROM pagamento WHERE id_reserva = 2;
 
 DELETE FROM reserva_vaga WHERE id_reserva = 2;
@@ -231,4 +436,3 @@ DELETE FROM reserva WHERE id_reserva = 2;
 DELETE FROM vaga_caracteristica WHERE id_vaga = 10 AND id_caracteristica = 1;
 
 DELETE FROM cliente WHERE id_cliente = 4;
-
